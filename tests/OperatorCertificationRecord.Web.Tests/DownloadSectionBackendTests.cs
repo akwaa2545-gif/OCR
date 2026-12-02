@@ -27,13 +27,10 @@ namespace OperatorCertificationRecord.Web.Tests;
 [Collection("WebActivitySql")]
 public sealed class DownloadSectionBackendTests
 {
-    [Theory]
-    [InlineData(typeof(DownloadController), true)]
-    [InlineData(typeof(SkillInventoryModel), false)]
-    [InlineData(typeof(SectionModel), false)]
-    public void Download_routes_require_a_signed_in_session_before_handlers(Type handler, bool api)
+    [Fact]
+    public void Unmarked_download_routes_require_a_signed_in_session_before_handlers()
     {
-        var filter = Assert.Single(handler.GetCustomAttributes(inherit: true).OfType<IAuthorizationFilter>());
+        var filter = Assert.Single(typeof(DownloadController).GetCustomAttributes(inherit: true).OfType<IAuthorizationFilter>());
         foreach (var code in new string?[] { null, "", " " })
         {
             var http = new DefaultHttpContext { Session = new TestSession() };
@@ -41,8 +38,7 @@ public sealed class DownloadSectionBackendTests
             var context = new AuthorizationFilterContext(new ActionContext(http, new RouteData(),
                 new ActionDescriptor(), new ModelStateDictionary()), new List<IFilterMetadata>());
             filter.OnAuthorization(context);
-            if (api) Assert.IsType<UnauthorizedResult>(context.Result);
-            else Assert.Equal("/Login", Assert.IsType<RedirectToPageResult>(context.Result).PageName);
+            Assert.IsType<UnauthorizedResult>(context.Result);
         }
         foreach (var code in new[] { "0000101", "ordinary-employee" })
         {
@@ -56,18 +52,18 @@ public sealed class DownloadSectionBackendTests
     }
 
     [Fact]
-    public async Task Download_page_login_redirect_stops_before_loading_dropdowns()
+    public async Task Guest_download_selector_reaches_filter_loading_without_redirecting()
     {
-        // Null services deliberately fail if an anonymous page still reaches its SQL-backed dependencies.
-        var page = new DownloadSectionModel(null!, null!)
+        // An empty SQL configuration makes the data access fail locally before opening a connection.
+        var config = new ConfigurationBuilder().Build();
+        var page = new DownloadSectionModel(new SectionService(config), new DepartmentService(config))
         {
             PageContext = new PageContext { HttpContext = new DefaultHttpContext { Session = new TestSession() } }
         };
-        await page.OnGetAsync();
-        Assert.Equal(302, page.Response.StatusCode);
-        Assert.Equal("/Login", page.Response.Headers.Location.ToString());
-        Assert.Null(page.Sections);
-        Assert.Null(page.Departments);
+        var result = Assert.IsType<ObjectResult>(await page.OnGetAsync());
+        Assert.Equal(StatusCodes.Status500InternalServerError, result.StatusCode);
+        Assert.Equal("The report is temporarily unavailable.", result.Value);
+        Assert.False(page.Response.Headers.ContainsKey("Location"));
     }
 
     [Theory]

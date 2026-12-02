@@ -1,22 +1,29 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
+using OperatorCertificationRecord.Web.Filters;
 using System.Data.SqlClient;
 using System.IO;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace OperatorCertificationRecord.Web.Pages.Download;
 
-[Filters.DownloadSession]
+[AllowAnonymous]
+[EnableRateLimiting(GuestReportRateLimit.Name)]
 public class SkillInventoryModel : PageModel
 {
     private readonly IConfiguration _configuration;
     private readonly Services.PdfExportService _pdfExportService;
     private readonly Services.DeveloperRoleService _developers;
+    private readonly ILogger<SkillInventoryModel> _logger;
 
-    public SkillInventoryModel(IConfiguration configuration, Services.PdfExportService pdfExportService, Services.DeveloperRoleService developers)
+    public SkillInventoryModel(IConfiguration configuration, Services.PdfExportService pdfExportService, Services.DeveloperRoleService developers, ILogger<SkillInventoryModel>? logger = null)
     {
         _configuration = configuration;
         _pdfExportService = pdfExportService;
         _developers = developers;
+        _logger = logger ?? NullLogger<SkillInventoryModel>.Instance;
     }
 
     public async Task<IActionResult> OnGetAsync(string? section, string? department, DateTime? start, DateTime? end, string format = "xlsx")
@@ -24,12 +31,6 @@ public class SkillInventoryModel : PageModel
         if (!ModelState.IsValid) return BadRequest("Please provide valid report dates in yyyy-MM-dd format.");
         if (!Services.DownloadDateRange.TryValidate(start, end, false, out var dateError)) return BadRequest(dateError);
         // Generate and return the Excel file directly, optionally filtered by section/department and date
-        var connStr = _configuration.GetConnectionString("DefaultConnection") ?? "";
-        if (string.IsNullOrWhiteSpace(connStr)) return StatusCode(500, "Database connection string not configured.");
-
-        await using var conn = new SqlConnection(connStr);
-        await conn.OpenAsync();
-
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("SELECT q.EmpCode,q.JoinDate,q.HEng,q.PersonFNameEng,q.PersonLNameEng,q.HThai,q.PersonFNameThai,q.PersonLNameThai,q.DeptName,q.SectName,q.WorkshopName,q.JobGrade,q.Shift,q.ProcessName,q.OperatorTraining,q.TheoryTraining,q.OJTTraining,q.FullScore,q.ActualScore,q.TestResult,q.JudgmentTheory,q.KnowledgeScore,q.KnowledgeLevel,q.SkillScore,q.SkillLevel,q.JudgmentPractice,q.CertifiedDate,q.ExpiryDate,");
         sb.AppendLine("       CASE WHEN v.PersonFnameEng IS NOT NULL AND v.PersonFnameEng <> '' THEN LTRIM(RTRIM(CONCAT(v.PersonFnameEng, ' ', ISNULL(v.PersonLnameEng, '')))) ELSE q.Verifier END AS Verifier,");
@@ -48,6 +49,8 @@ public class SkillInventoryModel : PageModel
         var dt = new System.Data.DataTable();
         try
         {
+            await using var conn = new SqlConnection(_configuration.GetConnectionString("DefaultConnection"));
+            await conn.OpenAsync();
             using var cmd = new SqlCommand(sb.ToString(), conn);
             Services.DeveloperReportExclusion.Apply(cmd, _developers.GetAllDevelopersForReports(), "q.EmpCode");
             if (!string.IsNullOrWhiteSpace(department)) cmd.Parameters.AddWithValue("@DeptName", department);
@@ -64,7 +67,8 @@ public class SkillInventoryModel : PageModel
         }
         catch (Exception ex)
         {
-            return StatusCode(500, "Error querying database: " + ex.Message);
+            _logger.LogError(ex, "Skill Inventory query failed.");
+            return StatusCode(500, "The report is temporarily unavailable.");
         }
 
         // include section in filename when provided
@@ -152,7 +156,8 @@ public class SkillInventoryModel : PageModel
         }
         catch (Exception ex)
         {
-            return StatusCode(500, "Error generating file: " + ex.Message);
+            _logger.LogError(ex, "Skill Inventory export failed.");
+            return StatusCode(500, "The report is temporarily unavailable.");
         }
     }
 

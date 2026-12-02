@@ -6,14 +6,18 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using ClosedXML.Excel;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace OperatorCertificationRecord.Web.Controllers
 {
     [Route("api/[controller]")]
     [ApiController]
     [Filters.DownloadSession(api: true)]
+    [EnableRateLimiting(Filters.GuestReportRateLimit.Name)]
     public class DownloadController : ControllerBase
     {
         private readonly IConfiguration _config;
@@ -21,16 +25,19 @@ namespace OperatorCertificationRecord.Web.Controllers
         private readonly Services.SectionService _sectionService;
         private readonly Services.EmployeeService _employeeService;
         private readonly Services.DeveloperRoleService _developers;
+        private readonly ILogger<DownloadController> _logger;
 
-        public DownloadController(IConfiguration config, Services.DepartmentService departmentService, Services.SectionService sectionService, Services.EmployeeService employeeService, Services.DeveloperRoleService developers)
+        public DownloadController(IConfiguration config, Services.DepartmentService departmentService, Services.SectionService sectionService, Services.EmployeeService employeeService, Services.DeveloperRoleService developers, ILogger<DownloadController>? logger = null)
         {
             _config = config;
             _departmentService = departmentService;
             _sectionService = sectionService;
             _employeeService = employeeService;
             _developers = developers;
+            _logger = logger ?? NullLogger<DownloadController>.Instance;
         }
 
+        [AllowAnonymous]
         [HttpGet("disqualified")]
         public IActionResult GetDisqualified([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null, [FromQuery] string format = "xlsx")
         {
@@ -80,7 +87,7 @@ WHERE DisQualifiedDate >= @start AND DisQualifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error querying database: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
 
             var rows = dt.Rows.Count;
@@ -121,10 +128,11 @@ WHERE DisQualifiedDate >= @start AND DisQualifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error generating file: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("meta/disqualified")]
         public async Task<IActionResult> GetDisqualifiedMeta()
         {
@@ -138,10 +146,11 @@ WHERE DisQualifiedDate >= @start AND DisQualifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("disqualified/count")]
         public IActionResult GetDisqualifiedCount([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null)
         {
@@ -183,11 +192,12 @@ WHERE DisQualifiedDate >= @start AND DisQualifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
         // Resignation count endpoint
+        [AllowAnonymous]
         [HttpGet("resign/count")]
         public IActionResult GetResignCount([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null)
         {
@@ -225,11 +235,12 @@ WHERE ResignDate >= @start AND ResignDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
         // Resignation file export endpoint
+        [AllowAnonymous]
         [HttpGet("resign")]
         public IActionResult GetResign([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null, [FromQuery] string format = "xlsx")
         {
@@ -274,7 +285,7 @@ WHERE ResignDate >= @start AND ResignDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error querying database: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
 
             var fileBase = $"Operator training Resign {startDate:yyyy-MM-dd} - {end.Value:yyyy-MM-dd}";
@@ -314,11 +325,12 @@ WHERE ResignDate >= @start AND ResignDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error generating file: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
         }
 
         // Expiry date count endpoint
+        [AllowAnonymous]
         [HttpGet("expiry/count")]
         public IActionResult GetExpiryCount([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null)
         {
@@ -360,7 +372,7 @@ WHERE ExpiryDate >= @start AND ExpiryDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
@@ -414,6 +426,7 @@ WHERE ExpiryDate >= @start AND ExpiryDate < @end
         }
 
         // Expiry file export endpoint
+        [AllowAnonymous]
         [HttpGet("expiry")]
         public IActionResult GetExpiry([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null, [FromQuery] string format = "xlsx")
         {
@@ -460,7 +473,7 @@ WHERE ExpiryDate >= @start AND ExpiryDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error querying database: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
 
             var fileBase = $"Operator training Expiry {startDate:yyyy-MM-dd} - {end.Value:yyyy-MM-dd}";
@@ -500,10 +513,11 @@ WHERE ExpiryDate >= @start AND ExpiryDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error generating file: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("obsoleted/count")]
         public IActionResult GetObsoletedCount([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null)
         {
@@ -547,10 +561,11 @@ WHERE q.CertifiedDate >= @start AND q.CertifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("obsoleted")]
         public IActionResult GetObsoleted([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null, [FromQuery] string format = "xlsx")
         {
@@ -604,7 +619,7 @@ WHERE q.CertifiedDate >= @start AND q.CertifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error querying database: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
 
             var fileBase = $"Operator training Obsoleted {startDate:yyyy-MM-dd} - {end.Value:yyyy-MM-dd}";
@@ -642,10 +657,11 @@ WHERE q.CertifiedDate >= @start AND q.CertifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error generating file: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
         }
 
+        [AllowAnonymous]
         [HttpGet("section/count")]
         public IActionResult GetSectionCount([FromQuery] string? section, [FromQuery] string? department, [FromQuery] DateTime? start, [FromQuery] DateTime? end)
         {
@@ -707,7 +723,7 @@ WHERE q.CertifiedDate >= @start AND q.CertifiedDate < @end
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
@@ -823,6 +839,7 @@ WHERE EmpCode IN ({string.Join(",", parameterNames)})";
             return employeeNamesByCode;
         }
 
+        [AllowAnonymous]
         [HttpGet("skillinventory/count")]
         public IActionResult GetSkillInventoryCount([FromQuery] string? section, [FromQuery] string? department, [FromQuery] DateTime? start, [FromQuery] DateTime? end)
         {
@@ -864,11 +881,12 @@ WHERE EmpCode IN ({string.Join(",", parameterNames)})";
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
         // Operator no-skill count endpoint
+        [AllowAnonymous]
         [HttpGet("operator-noskill/count")]
         public IActionResult GetOperatorNoSkillCount([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null)
         {
@@ -915,11 +933,12 @@ WHERE EmpCode IN ({string.Join(",", parameterNames)})";
             }
             catch (Exception ex)
             {
-                return StatusCode(500, new { error = "Error querying database: " + ex.Message });
+                return ReportFailure(ex, json: true);
             }
         }
 
         // Operator no-skill file export endpoint
+        [AllowAnonymous]
         [HttpGet("operator-noskill")]
         public IActionResult GetOperatorNoSkill([FromQuery] DateTime? start, [FromQuery] DateTime? end, [FromQuery] string? dept = null, [FromQuery] string? sect = null, [FromQuery] string format = "xlsx")
         {
@@ -967,7 +986,7 @@ WHERE (q.ProcessName IS NULL OR LTRIM(RTRIM(q.ProcessName)) = '' OR q.DisQF = 0)
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error querying database: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
 
             var fileBase = "Operator No-skill";
@@ -1005,7 +1024,7 @@ WHERE (q.ProcessName IS NULL OR LTRIM(RTRIM(q.ProcessName)) = '' OR q.DisQF = 0)
             }
             catch (Exception ex)
             {
-                return StatusCode(500, "Error generating file: " + ex.Message);
+                return ReportFailure(ex, json: false);
             }
         }
 
@@ -1136,6 +1155,13 @@ WHERE (q.ProcessName IS NULL OR LTRIM(RTRIM(q.ProcessName)) = '' OR q.DisQF = 0)
             {
                 cell.Value = Convert.ToString(val);
             }
+        }
+
+        private ObjectResult ReportFailure(Exception exception, bool json)
+        {
+            _logger.LogError(exception, "Dashboard report request failed.");
+            const string message = "The report is temporarily unavailable.";
+            return StatusCode(StatusCodes.Status500InternalServerError, json ? new { error = message } : message);
         }
 
     // --- Skill Matrix API ----------------------------------------------------

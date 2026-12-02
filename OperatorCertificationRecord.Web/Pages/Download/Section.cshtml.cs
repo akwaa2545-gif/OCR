@@ -1,23 +1,31 @@
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging.Abstractions;
+using OperatorCertificationRecord.Web.Filters;
 using System.Text;
 using System.Data.SqlClient;
 
 namespace OperatorCertificationRecord.Web.Pages.Download;
 
-[Filters.DownloadSession]
+[AllowAnonymous]
+[EnableRateLimiting(GuestReportRateLimit.Name)]
 public class SectionModel : PageModel
 {
     private readonly IConfiguration _configuration;
     private readonly Services.SectionService _sectionService;
     private readonly Services.PdfExportService _pdfExportService;
     private readonly Services.DeveloperRoleService _developers;
-    public SectionModel(IConfiguration configuration, Services.SectionService sectionService, Services.PdfExportService pdfExportService, Services.DeveloperRoleService developers)
+    private readonly ILogger<SectionModel> _logger;
+
+    public SectionModel(IConfiguration configuration, Services.SectionService sectionService, Services.PdfExportService pdfExportService, Services.DeveloperRoleService developers, ILogger<SectionModel>? logger = null)
     {
         _configuration = configuration;
         _sectionService = sectionService;
         _pdfExportService = pdfExportService;
         _developers = developers;
+        _logger = logger ?? NullLogger<SectionModel>.Instance;
     }
 
     public List<Models.Section>? Sections { get; set; }
@@ -26,15 +34,21 @@ public class SectionModel : PageModel
     {
         if (!ModelState.IsValid) return BadRequest("Please provide valid report dates in yyyy-MM-dd format.");
         if (!Services.DownloadDateRange.TryValidate(start, end, false, out var dateError)) return BadRequest(dateError);
-        // If section parameter provided, download the Excel file
-        if (!string.IsNullOrWhiteSpace(section) || !string.IsNullOrWhiteSpace(department))
+        try
         {
-            return await GenerateExcelAsync(section, department, start, end, format);
+            if (!string.IsNullOrWhiteSpace(section) || !string.IsNullOrWhiteSpace(department))
+            {
+                return await GenerateExcelAsync(section, department, start, end, format);
+            }
+
+            Sections = await _sectionService.GetAllSectionsAsync();
+            return Page();
         }
-        
-        // Otherwise just show the page
-        Sections = await _sectionService.GetAllSectionsAsync();
-        return Page();
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Section report failed.");
+            return StatusCode(500, "The report is temporarily unavailable.");
+        }
     }
 
         private async Task<IActionResult> GenerateExcelAsync(string? section, string? department, DateTime? start, DateTime? end, string format)
@@ -42,7 +56,7 @@ public class SectionModel : PageModel
             if (string.IsNullOrWhiteSpace(section) && string.IsNullOrWhiteSpace(department))
                 return BadRequest("Missing section or department");
 
-        var conn = new SqlConnection(_configuration.GetConnectionString("DefaultConnection") ?? "");
+        await using var conn = new SqlConnection(_configuration.GetConnectionString("DefaultConnection") ?? "");
         await conn.OpenAsync();
             var sb = new System.Text.StringBuilder();
             sb.AppendLine("SELECT q.EmpCode,q.JoinDate,q.HEng,q.PersonFNameEng,q.PersonLNameEng,q.HThai,q.PersonFNameThai,q.PersonLNameThai,q.DeptName,q.SectName,q.WorkshopName,q.JobGrade,q.Shift,q.ProcessName,q.OperatorTraining,q.TheoryTraining,q.OJTTraining,q.FullScore,q.ActualScore,q.TestResult,q.JudgmentTheory,q.KnowledgeScore,q.KnowledgeLevel,q.SkillScore,q.SkillLevel,q.JudgmentPractice,q.CertifiedDate,q.ExpiryDate,");
