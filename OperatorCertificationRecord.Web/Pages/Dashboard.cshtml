@@ -1407,13 +1407,18 @@
                 <span class="db-qa-card-icon" style="background:#fee2e2;color:#dc2626;"><i class="bi bi-arrow-repeat"></i></span>
                 <span class="db-qa-card-title">Report Automation</span>
             </button>
-            <button type="button" class="db-qa-card" onclick="window.location.href='/DownloadExpiryDate'">
-                <span class="db-qa-card-badge">ADMIN</span>
+            <button type="button" class="db-qa-card"
+                    onclick="@(Model.IsCurrentUserAdmin ? "window.location.href='/DownloadExpiryDate'" : null)"
+                    data-bs-toggle="@(Model.IsCurrentUserAdmin ? null : "modal")"
+                    data-bs-target="@(Model.IsCurrentUserAdmin ? null : "#expiryModal")">
+                @if (Model.IsCurrentUserAdmin)
+                {
+                    <span class="db-qa-card-badge">ADMIN</span>
+                }
                 <span class="db-qa-card-icon" style="background:#fef3c7;color:#d97706;"><i class="bi bi-calendar-event"></i></span>
                 <span class="db-qa-card-title">Skill Expiry Report</span>
             </button>
             <button type="button" class="db-qa-card" onclick="window.location.href='/DownloadSection'">
-                <span class="db-qa-card-badge">ADMIN</span>
                 <span class="db-qa-card-icon" style="background:#e0e7ff;color:#4f46e5;"><i class="bi bi-download"></i></span>
                 <span class="db-qa-card-title">Download Reports</span>
             </button>

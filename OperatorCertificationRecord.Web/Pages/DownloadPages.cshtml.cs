@@ -1,5 +1,9 @@
-﻿using Microsoft.AspNetCore.Mvc.RazorPages;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc.RazorPages;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging.Abstractions;
+using OperatorCertificationRecord.Web.Filters;
 using OperatorCertificationRecord.Web.Services;
 
 namespace OperatorCertificationRecord.Web.Pages;
@@ -116,28 +120,36 @@ public class DownloadResignModel : PageModel
         ResignList = DeveloperReportExclusion.Filter(ResignList, row => row.EmpCode, _developers.GetAllDevelopersForReports());
     }
 }
+[AllowAnonymous]
+[EnableRateLimiting(GuestReportRateLimit.Name)]
 public class DownloadSectionModel : PageModel
 {
 	private readonly Services.SectionService _sectionService;
 	private readonly Services.DepartmentService _departmentService;
+	private readonly ILogger<DownloadSectionModel> _logger;
 	public List<Models.Section>? Sections { get; set; }
 	public List<Models.Department>? Departments { get; set; }
 
-	public DownloadSectionModel(Services.SectionService sectionService, Services.DepartmentService departmentService)
+	public DownloadSectionModel(Services.SectionService sectionService, Services.DepartmentService departmentService, ILogger<DownloadSectionModel>? logger = null)
 	{
 		_sectionService = sectionService;
 		_departmentService = departmentService;
+		_logger = logger ?? NullLogger<DownloadSectionModel>.Instance;
 	}
 
-	public async Task OnGetAsync()
+	public async Task<IActionResult> OnGetAsync()
 	{
-		if (string.IsNullOrWhiteSpace(HttpContext.Session.GetString("UserCode")))
+		try
 		{
-			Response.Redirect("/Login");
-			return;
+			Sections = await _sectionService.GetAllSectionsAsync();
+			Departments = await _departmentService.GetAllDepartmentsAsync();
+			return Page();
 		}
-		Sections = await _sectionService.GetAllSectionsAsync();
-		Departments = await _departmentService.GetAllDepartmentsAsync();
+		catch (Exception ex)
+		{
+			_logger.LogError(ex, "Report filters failed to load.");
+			return StatusCode(500, "The report is temporarily unavailable.");
+		}
 	}
 }
 public class DownloadDisqualificationModel : PageModel

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.ResponseCompression;
+using OperatorCertificationRecord.Web.Filters;
 using OperatorCertificationRecord.Web.Services;
 using OperatorCertificationRecord.Web.Services.Authentication;
 using OperatorCertificationRecord.Web.Services.Logging;
@@ -76,6 +77,11 @@ try
     builder.Services.AddHostedService<RoleActivityDispatcher>();
     builder.Services.AddScoped<RecoveryActivityImporter>();
     builder.Services.AddControllers();
+    builder.Services.AddRateLimiter(options =>
+    {
+        options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        options.AddPolicy<string, GuestReportRateLimit>(GuestReportRateLimit.Name);
+    });
     builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options => options.MultipartBodyLengthLimit = 70L * 1024 * 1024);
     builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 70L * 1024 * 1024);
     builder.Services.AddSession(options =>
@@ -199,6 +205,7 @@ try
     app.UseRouting();
     app.UseSession();
     app.UseMiddleware<RememberedLoginMiddleware>();
+    app.UseRateLimiter();
     app.UseMiddleware<WebActivityFileAccessMiddleware>();
     
     // Add custom request logging middleware (after session, so we can access user info)
